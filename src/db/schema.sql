@@ -1,0 +1,37 @@
+CREATE TABLE IF NOT EXISTS medications (
+  rxcui TEXT PRIMARY KEY,
+  route TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS adverse_event_reports (
+  rxcui TEXT NOT NULL REFERENCES medications(rxcui) ON DELETE CASCADE,
+  report_id TEXT NOT NULL,
+  received_date TEXT,
+  serious TEXT,
+  PRIMARY KEY (rxcui, report_id)
+);
+
+CREATE TABLE IF NOT EXISTS adverse_event_reactions (
+  rxcui TEXT NOT NULL,
+  report_id TEXT NOT NULL,
+  reaction_index INTEGER NOT NULL,
+  term TEXT,
+  outcome TEXT,
+  organ_category TEXT NOT NULL,
+  PRIMARY KEY (rxcui, report_id, reaction_index),
+  FOREIGN KEY (rxcui, report_id)
+    REFERENCES adverse_event_reports(rxcui, report_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS adverse_event_reactions_category_index
+  ON adverse_event_reactions (organ_category);
+
+CREATE TABLE IF NOT EXISTS adverse_event_pages (
+  rxcui TEXT NOT NULL REFERENCES medications(rxcui) ON DELETE CASCADE,
+  page INTEGER NOT NULL,
+  response JSONB NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (rxcui, page)
+);
