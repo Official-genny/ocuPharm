@@ -1,22 +1,29 @@
 import { useEffect, useState } from "react";
 import MedicationDetails from "./MedicationDetails.jsx";
-import { CoverPage, LoginPage } from "./PortalPages.jsx";
+import {
+  CoverPage,
+  LoginPage,
+  SignupPage,
+  VerifyEmailPage,
+} from "./PortalPages.jsx";
 import "./App.css";
 
 function getCurrentPage() {
-  if (window.location.hash === "#/login") {
-    return "login";
-  }
-
-  if (window.location.hash === "#/workspace") {
-    return "workspace";
-  }
-
-  return "cover";
+  const route = window.location.hash.slice(1).split("?")[0];
+  return {
+    "/login": "login",
+    "/signup": "signup",
+    "/verify-email": "verify-email",
+    "/workspace": "workspace",
+  }[route] || "cover";
 }
 
 function App() {
   const [currentPage, setCurrentPage] = useState(getCurrentPage);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [sessionChecking, setSessionChecking] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [logoutError, setLogoutError] = useState("");
   const [query, setQuery] = useState("");
   const [medications, setMedications] = useState([]);
   const [totalResults, setTotalResults] = useState(0);
@@ -26,15 +33,66 @@ function App() {
   const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
-    function updatePageFromHash() {
-      if (window.location.hash.startsWith("#/")) {
-        setCurrentPage(getCurrentPage());
+    async function updatePageFromHash() {
+      const page = getCurrentPage();
+      setCurrentPage(page);
+      setAuthError("");
+
+      if (page !== "workspace") {
+        setSessionChecking(false);
+        return;
+      }
+
+      setSessionChecking(true);
+      try {
+        const response = await fetch("/api/v1/auth/session");
+        const result = await response.json();
+
+        if (response.status === 401) {
+          setCurrentUser(null);
+          window.location.hash = "#/login";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(result.error || "Could not check your account.");
+        }
+
+        setCurrentUser(result.user);
+      } catch (error) {
+        setAuthError(
+          error instanceof TypeError
+            ? "Could not reach OcuPharm. Check that the API server is running."
+            : error.message,
+        );
+      } finally {
+        setSessionChecking(false);
       }
     }
 
+    updatePageFromHash();
     window.addEventListener("hashchange", updatePageFromHash);
     return () => window.removeEventListener("hashchange", updatePageFromHash);
   }, []);
+
+  async function signOut() {
+    setLogoutError("");
+    try {
+      const response = await fetch("/api/v1/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || "Could not sign out.");
+      }
+
+      setCurrentUser(null);
+      window.location.hash = "#/cover";
+    } catch (error) {
+      setLogoutError(
+        error instanceof TypeError
+          ? "Could not reach OcuPharm. Check that the API server is running."
+          : error.message,
+      );
+    }
+  }
 
   async function searchMedications(event) {
     event.preventDefault();
@@ -82,7 +140,40 @@ function App() {
   }
 
   if (currentPage === "login") {
-    return <LoginPage />;
+    return (
+      <LoginPage
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          window.location.hash = "#/workspace";
+        }}
+      />
+    );
+  }
+
+  if (currentPage === "signup") {
+    return <SignupPage />;
+  }
+
+  if (currentPage === "verify-email") {
+    return <VerifyEmailPage />;
+  }
+
+  if (currentPage === "workspace" && authError) {
+    return (
+      <div className="auth-guard-page" role="alert">
+        <p>We couldn’t verify your account.</p>
+        <p>{authError}</p>
+        <a href="#/login">Return to sign in</a>
+      </div>
+    );
+  }
+
+  if (currentPage === "workspace" && (sessionChecking || !currentUser)) {
+    return (
+      <div className="auth-guard-page" role="status">
+        Checking your account…
+      </div>
+    );
   }
 
   return (
@@ -156,11 +247,27 @@ function App() {
           </div>
           <div className="topbar-note">
             <span className="status-dot" />
-            Built for clearer medication research
+            {currentUser.role === "healthcare-professional"
+              ? "Doctor / healthcare professional"
+              : currentUser.role.charAt(0).toUpperCase() +
+                currentUser.role.slice(1)}
           </div>
+          <button
+            className="workspace-logout"
+            type="button"
+            onClick={signOut}
+          >
+            Sign out
+          </button>
         </header>
 
         <main className="page-content">
+          {logoutError && (
+            <div className="search-message error-message" role="alert">
+              <span className="message-symbol">!</span>
+              {logoutError}
+            </div>
+          )}
           <section className="welcome-panel" aria-labelledby="welcome-heading">
             <div className="welcome-copy">
               <p className="eyebrow">

@@ -3,7 +3,8 @@
 This document describes the HTTP API available to the frontend. While the
 backend is running locally, the base URL is `http://localhost:3000`.
 
-All endpoints use `GET` and return JSON. No request body is needed.
+Medication-data endpoints use `GET` and return JSON. Authentication endpoints
+use `POST` with a JSON request body where noted.
 
 ## Check that the API is running
 
@@ -16,6 +17,94 @@ Returns:
   "status": "OK"
 }
 ```
+
+## Create and access an account
+
+Authentication endpoints are under `/api/v1/auth`. Signup supports the roles
+`student`, `researcher`, `healthcare-professional`, and `patient`. Roles are
+self-selected and currently share the same workspace; selecting a role does
+not verify professional credentials.
+
+The workspace UI requires a verified session. Medication-data endpoints remain
+public in this MVP because they return information from public sources.
+
+### `POST /api/v1/auth/signup`
+
+Creates an account and emails a one-time verification link. Passwords must be
+12–128 characters.
+
+```json
+{
+  "email": "you@example.com",
+  "password": "a-long-unique-password",
+  "role": "student"
+}
+```
+
+Returns `201` when the account is created and the email is sent. The link
+expires after 24 hours. If email delivery fails, the account remains
+unverified; use the resend endpoint below.
+
+### `POST /api/v1/auth/verification/resend`
+
+Requests another verification email:
+
+```json
+{
+  "email": "you@example.com"
+}
+```
+
+Returns the same `202` response whether or not an unverified account exists,
+so the endpoint does not reveal account registrations.
+
+### `POST /api/v1/auth/verification/confirm`
+
+Verifies an email using the one-time token from the email link:
+
+```json
+{
+  "token": "the-token-from-your-email"
+}
+```
+
+Tokens expire after 24 hours and cannot be reused.
+
+### `POST /api/v1/auth/login`
+
+Signs in a verified account and sets an HTTP-only session cookie:
+
+```json
+{
+  "email": "you@example.com",
+  "password": "a-long-unique-password"
+}
+```
+
+An unverified account receives `403` with code `email_not_verified`.
+Successful sign-in returns the account's `id`, `email`, and `role`.
+
+### `GET /api/v1/auth/session`
+
+Returns the signed-in account using the session cookie. Returns `401` if no
+valid verified session exists.
+
+### `POST /api/v1/auth/logout`
+
+Destroys the current session and clears its cookie. Returns `204` on success.
+
+### Configure email and sessions
+
+Copy `.env.example` to `.env`, then configure `DATABASE_URL`,
+`SESSION_SECRET`, `RESEND_API_KEY`, `AUTH_FROM_EMAIL`, and `APP_BASE_URL`.
+Use a persistent random secret of at least 32 characters for
+`SESSION_SECRET`; never commit `.env` or share the Resend API key. In
+production, `APP_BASE_URL` must use HTTPS and `AUTH_FROM_EMAIL` must be an
+address on a domain verified with Resend.
+
+After setting up the database connection, run `npm run db:setup` to create the
+user, verification-token, and session tables. Start the API with `npm run dev`
+and the frontend with `npm run dev --prefix frontend`.
 
 ## Find medications
 
@@ -157,10 +246,15 @@ Common status codes:
 
 | Status | Meaning |
 | --- | --- |
-| `400` | Missing or invalid search parameters, page, or RxCUI |
+| `400` | Invalid request parameters or authentication input |
+| `401` | No valid authenticated session |
+| `403` | Email address has not been verified |
 | `404` | No matching FDA data, or no saved analytics data for the RxCUI |
-| `500` | Could not save or read data in Neon |
+| `409` | An account with that email already exists |
+| `429` | Too many authentication attempts |
 | `502` | RxNorm or openFDA could not complete the request |
+| `500` | Could not save or read data in Neon |
+| `503` | Verification email could not be sent |
 
 ## Frontend integration note
 

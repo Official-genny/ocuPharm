@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./PortalPages.css";
 
 function BrandLink() {
@@ -51,7 +51,7 @@ export function CoverPage() {
               </a>
             </div>
             <p className="cover-audience">
-              For students, researchers and doctors.
+                For students, researchers, healthcare professionals, and patients.
             </p>
           </div>
 
@@ -287,16 +287,32 @@ export function CoverPage() {
   );
 }
 
-export function LoginPage() {
-  const [message, setMessage] = useState("");
+async function submitAuthRequest(path, values) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  const result = await response.json();
 
-  function handleSubmit(event) {
-    event.preventDefault();
-    setMessage(
-      "Sign-in is not connected in this preview. No account was created and no password was sent.",
-    );
+  if (!response.ok) {
+    const error = new Error(result.error || "The request could not be completed.");
+    error.code = result.code;
+    throw error;
   }
 
+  return result;
+}
+
+function getRequestErrorMessage(error) {
+  if (error instanceof TypeError) {
+    return "Could not reach OcuPharm. Check that the API server is running.";
+  }
+
+  return error.message;
+}
+
+function AuthLayout({ children, pageLabel }) {
   return (
     <div className="portal-page login-page">
       <header className="portal-header">
@@ -314,70 +330,16 @@ export function LoginPage() {
             OcuPharm brings public medication information together for people
             studying how medicines are used and reported.
           </p>
-          <ul aria-label="Intended audiences">
+          <ul aria-label="OcuPharm account roles">
             <li>Students</li>
             <li>Researchers</li>
-            <li>Doctors and other healthcare professionals</li>
+            <li>Doctors and healthcare professionals</li>
+            <li>Patients</li>
           </ul>
         </section>
 
-        <section className="login-card" aria-labelledby="login-title">
-          <p className="portal-eyebrow">RESEARCH WORKSPACE</p>
-          <h2 id="login-title">Sign in</h2>
-          <p className="login-preview-notice">
-            Preview only: authentication is not active. Please do not enter a
-            real password.
-          </p>
-
-          <form className="login-form" onSubmit={handleSubmit}>
-            <label htmlFor="login-email">Email address</label>
-            <input
-              id="login-email"
-              name="email"
-              type="email"
-              placeholder="you@example.edu"
-              autoComplete="off"
-              required
-            />
-
-            <label htmlFor="login-password">Password</label>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              placeholder="Password"
-              autoComplete="new-password"
-              required
-            />
-
-            <label htmlFor="login-role">I am using OcuPharm as a</label>
-            <select id="login-role" name="role" defaultValue="student" required>
-              <option value="student">Student</option>
-              <option value="researcher">Researcher</option>
-              <option value="healthcare-professional">
-                Doctor / healthcare professional
-              </option>
-            </select>
-            <p className="role-disclaimer">
-              This choice is self-reported and does not verify professional
-              credentials.
-            </p>
-
-            <button type="submit">Sign in</button>
-            {message && (
-              <p className="login-feedback" role="status">
-                {message}
-              </p>
-            )}
-          </form>
-
-          <p className="login-registration-note">
-            Account registration will be available when secure sign-in is
-            implemented.
-          </p>
-          <a className="login-preview-link" href="#/workspace">
-            Continue to the public workspace <span aria-hidden="true">→</span>
-          </a>
+        <section className="login-card" aria-label={pageLabel}>
+          {children}
         </section>
       </main>
 
@@ -386,5 +348,352 @@ export function LoginPage() {
         <span>Public information, presented with care.</span>
       </footer>
     </div>
+  );
+}
+
+export function LoginPage({ onAuthenticated }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setSubmitting(true);
+    setErrorMessage("");
+    setMessage("");
+    setNeedsVerification(false);
+
+    try {
+      const result = await submitAuthRequest("/api/v1/auth/login", {
+        email,
+        password,
+      });
+      onAuthenticated(result.user);
+    } catch (error) {
+      setErrorMessage(getRequestErrorMessage(error));
+      setNeedsVerification(error.code === "email_not_verified");
+      if (error.code === "email_not_verified") {
+        sessionStorage.setItem("ocupharm.pendingEmail", email.trim());
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout pageLabel="Sign in">
+      <p className="portal-eyebrow">YOUR OCUPHARM ACCOUNT</p>
+      <h2 id="login-title">Sign in</h2>
+      <p className="auth-page-description">
+        Sign in with the email address you verified.
+      </p>
+
+      <form className="login-form" onSubmit={handleSubmit}>
+        <label htmlFor="login-email">Email address</label>
+        <input
+          id="login-email"
+          name="email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@example.com"
+          autoComplete="email"
+          maxLength={254}
+          required
+        />
+
+        <label htmlFor="login-password">Password</label>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          maxLength={128}
+          required
+        />
+
+        <button type="submit" disabled={submitting}>
+          {submitting ? "Signing in..." : "Sign in"}
+        </button>
+        {errorMessage && (
+          <p className="login-feedback auth-error" role="alert">
+            {errorMessage}
+          </p>
+        )}
+        {message && (
+          <p className="login-feedback" role="status">
+            {message}
+          </p>
+        )}
+        {needsVerification && (
+          <a className="auth-inline-link" href="#/verify-email">
+            Resend the verification email
+          </a>
+        )}
+      </form>
+
+      <p className="login-registration-note">
+        New to OcuPharm? <a href="#/signup">Create an account</a>
+      </p>
+      <p className="auth-role-note">
+        Your selected role is for future dashboard personalization. Healthcare
+        professional status is self-reported, not verified.
+      </p>
+    </AuthLayout>
+  );
+}
+
+export function SignupPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [role, setRole] = useState("student");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setErrorMessage("");
+
+    if (password !== confirmPassword) {
+      setErrorMessage("The passwords do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await submitAuthRequest("/api/v1/auth/signup", { email, password, role });
+      sessionStorage.setItem("ocupharm.pendingEmail", email.trim());
+      window.location.hash = "#/verify-email";
+    } catch (error) {
+      setErrorMessage(getRequestErrorMessage(error));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout pageLabel="Create an account">
+      <p className="portal-eyebrow">JOIN OCUPHARM</p>
+      <h2 id="signup-title">Create your account</h2>
+      <p className="auth-page-description">
+        Choose a role. Everyone starts with the same research workspace.
+      </p>
+
+      <form className="login-form" onSubmit={handleSubmit}>
+        <label htmlFor="signup-email">Email address</label>
+        <input
+          id="signup-email"
+          name="email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@example.com"
+          autoComplete="email"
+          maxLength={254}
+          required
+        />
+
+        <label htmlFor="signup-role">I am using OcuPharm as a</label>
+        <select
+          id="signup-role"
+          name="role"
+          value={role}
+          onChange={(event) => setRole(event.target.value)}
+          required
+        >
+          <option value="student">Student</option>
+          <option value="researcher">Researcher</option>
+          <option value="healthcare-professional">
+            Doctor / healthcare professional
+          </option>
+          <option value="patient">Patient</option>
+        </select>
+        <p className="auth-role-note">
+          Roles are self-selected and do not verify professional credentials.
+        </p>
+
+        <label htmlFor="signup-password">Password</label>
+        <input
+          id="signup-password"
+          name="password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="new-password"
+          minLength={12}
+          maxLength={128}
+          aria-describedby="signup-password-hint"
+          required
+        />
+        <p className="auth-role-note" id="signup-password-hint">
+          Use at least 12 characters.
+        </p>
+
+        <label htmlFor="signup-confirm-password">Confirm password</label>
+        <input
+          id="signup-confirm-password"
+          name="confirm-password"
+          type="password"
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          autoComplete="new-password"
+          maxLength={128}
+          required
+        />
+
+        <button type="submit" disabled={submitting}>
+          {submitting ? "Creating account..." : "Create account"}
+        </button>
+        {errorMessage && (
+          <p className="login-feedback auth-error" role="alert">
+            {errorMessage}
+          </p>
+        )}
+      </form>
+
+      <p className="login-registration-note">
+        Already have an account? <a href="#/login">Sign in</a>
+      </p>
+      <p className="auth-role-note">
+        We only need your email, password, and selected role for this MVP. Do
+        not enter medical or health details here.
+      </p>
+    </AuthLayout>
+  );
+}
+
+export function VerifyEmailPage() {
+  const [email, setEmail] = useState(
+    () => sessionStorage.getItem("ocupharm.pendingEmail") || "",
+  );
+  const [status, setStatus] = useState(
+    () => (window.location.hash.includes("token=") ? "verifying" : "ready"),
+  );
+  const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const query = window.location.hash.split("?")[1] || "";
+    const token = new URLSearchParams(query).get("token");
+    if (!token) {
+      return undefined;
+    }
+
+    let active = true;
+    submitAuthRequest("/api/v1/auth/verification/confirm", { token })
+      .then((result) => {
+        if (active) {
+          setStatus("verified");
+          setMessage(result.message);
+          sessionStorage.removeItem("ocupharm.pendingEmail");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setStatus("error");
+          setErrorMessage(getRequestErrorMessage(error));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleResend(event) {
+    event.preventDefault();
+    setSubmitting(true);
+    setErrorMessage("");
+    setMessage("");
+
+    try {
+      const result = await submitAuthRequest(
+        "/api/v1/auth/verification/resend",
+        { email },
+      );
+      setMessage(result.message);
+    } catch (error) {
+      setErrorMessage(getRequestErrorMessage(error));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout pageLabel="Verify your email">
+      <p className="portal-eyebrow">EMAIL VERIFICATION</p>
+      <h2 id="verification-title">
+        {status === "verifying"
+          ? "Checking your link"
+          : status === "verified"
+            ? "Email verified"
+            : "Check your inbox"}
+      </h2>
+      {status === "verifying" ? (
+        <p className="auth-page-description" role="status">
+          We’re checking your one-time verification link.
+        </p>
+      ) : status === "verified" ? (
+        <>
+          <p className="auth-page-description" role="status">
+            {message}
+          </p>
+          <a className="portal-primary-action auth-action-link" href="#/login">
+            Continue to sign in <span aria-hidden="true">→</span>
+          </a>
+        </>
+      ) : (
+        <>
+          <p className="auth-page-description">
+            We sent a verification link to{" "}
+            <strong>{email || "your email address"}</strong>. The link expires
+            after 24 hours. Verify your email before signing in.
+          </p>
+          {status === "error" && (
+            <p className="login-feedback auth-error" role="alert">
+              {errorMessage}
+            </p>
+          )}
+
+          <form className="login-form auth-resend-form" onSubmit={handleResend}>
+            <label htmlFor="verification-email">Email address</label>
+            <input
+              id="verification-email"
+              name="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+              maxLength={254}
+              required
+            />
+            <button type="submit" disabled={submitting}>
+              {submitting ? "Sending..." : "Send a new verification link"}
+            </button>
+            {message && (
+              <p className="login-feedback" role="status">
+                {message}
+              </p>
+            )}
+            {errorMessage && status !== "error" && (
+              <p className="login-feedback auth-error" role="alert">
+                {errorMessage}
+              </p>
+            )}
+          </form>
+          <p className="login-registration-note">
+            Already verified? <a href="#/login">Sign in</a>
+          </p>
+        </>
+      )}
+    </AuthLayout>
   );
 }
