@@ -1,4 +1,5 @@
 import express from "express";
+import { fileURLToPath } from "node:url";
 
 import authRoutes from "./routes/authRoutes.js";
 import sessionMiddleware from "./middleware/session.js";
@@ -9,6 +10,9 @@ import medicationAnalyticsRoutes from "./routes/medicationAnalyticsRoutes.js";
 
 //Declaring express application and the port it would run on
 const app = express();
+const frontendDistPath = fileURLToPath(
+  new URL("../frontend/dist/", import.meta.url),
+);
 
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use(express.json({ limit: "10kb" }));
@@ -28,6 +32,7 @@ app.get("/health", (req, res) =>{
     res.json({status: 'OK'})
 });
 
+app.use(express.static(frontendDistPath));
 
 export default app;
 
